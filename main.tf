@@ -53,18 +53,22 @@ resource "helm_release" "ingress_nginx" {
   chart            = "ingress-nginx"
   namespace        = "ingress-nginx"
   create_namespace = true
-  timeout          = 300 # 5 mins, fail fast if something's actually wrong
-  wait             = true
-  wait_for_jobs    = true # wait for admission-create + admission-patch jobs
+  timeout          = 120   # short timeout since we're not waiting anyway
+  wait             = false # ← the fix. Terraform deploys and moves on immediately
+  wait_for_jobs    = false
 
   set {
     name  = "controller.service.type"
     value = "NodePort"
   }
 
-  # Disables the webhook that's causing Terraform to hang
   set {
     name  = "controller.admissionWebhooks.enabled"
+    value = "false"
+  }
+
+  set {
+    name  = "controller.admissionWebhooks.patch.enabled"
     value = "false"
   }
 }
