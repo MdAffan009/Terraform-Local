@@ -57,19 +57,26 @@ resource "helm_release" "ingress_nginx" {
   wait             = false # ← the fix. Terraform deploys and moves on immediately
   wait_for_jobs    = false
 
-  set {
+ set {
     name  = "controller.service.type"
     value = "NodePort"
   }
 
+  # Forces ingress to report the actual node IP
   set {
-    name  = "controller.admissionWebhooks.enabled"
-    value = "false"
+    name  = "controller.reportNodeInternalIp"
+    value = "true"
+  }
+
+  # Bind to the minikube node IP explicitly  
+  set {
+    name  = "controller.hostPort.enabled"
+    value = "true"
   }
 
   set {
-    name  = "controller.admissionWebhooks.patch.enabled"
-    value = "false"
+    name  = "controller.hostNetwork"
+    value = "true"
   }
 }
 
