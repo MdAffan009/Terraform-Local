@@ -39,3 +39,20 @@ variable "github_pat" {
   type        = string
   sensitive   = true
 }
+
+variable "environment" {
+  description = "Deployment environment — local or cloud"
+  type        = string
+  default     = "local"
+
+  validation {
+    condition     = contains(["local", "cloud"], var.environment)
+    error_message = "Environment must be either 'local' or 'cloud'."
+  }
+}
+
+variable "acme_email" {
+  description = "Email for Let's Encrypt notifications (cloud only)"
+  type        = string
+  default     = "robinparker995@gmail.com"
+}

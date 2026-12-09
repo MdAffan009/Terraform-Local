@@ -1,10 +1,28 @@
-# resource "helm_release" "sealed_secrets" {
-#   name       = "sealed-secrets-controller"
-#   repository = "https://bitnami-labs.github.io/sealed-secrets"
-#   chart      = "sealed-secrets"
-#   namespace  = "kube-system"
-#   version    = "2.17.3"
-# }
+resource "helm_release" "sealed_secrets" {
+  name       = "sealed-secrets-controller"
+  repository = "https://bitnami.github.io/sealed-secrets"
+  chart      = "sealed-secrets"
+  namespace  = "kube-system"
+  version    = "2.17.3"
+}
+
+resource "null_resource" "sealed_secrets_key_restore" {
+  depends_on = [helm_release.sealed_secrets]
+
+  triggers = {
+    key_hash = filemd5("~/.secrets/sealed-secrets-key-backup.yaml")
+  }
+
+  provisioner "local-exec" {
+    command = <<EOT
+    kubectl apply -f ~/.secrets/sealed-secrets-key-backup.yaml
+    kubectl label secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key \
+      sealedsecrets.bitnami.com/sealed-secrets-key=active --overwrite
+    kubectl rollout restart deployment sealed-secrets-controller -n kube-system
+    kubectl rollout status deployment sealed-secrets-controller -n kube-system --timeout=60s
+  EOT
+  }
+}
 
 resource "helm_release" "cert_manager" {
   name             = "cert-manager"
@@ -35,12 +53,41 @@ resource "helm_release" "ingress_nginx" {
   chart            = "ingress-nginx"
   namespace        = "ingress-nginx"
   create_namespace = true
+  timeout          = 120
+  wait             = false
+  wait_for_jobs    = false
 
   set {
     name  = "controller.service.type"
     value = "NodePort"
   }
+
+  set {
+    name  = "controller.admissionWebhooks.enabled"
+    value = "false"
+  }
+
+  set {
+    name  = "controller.admissionWebhooks.patch.enabled"
+    value = "false"
+  }
+
+  set {
+    name  = "controller.hostPort.enabled"
+    value = "true"
+  }
+
+  set {
+    name  = "controller.updateStrategy.type"
+    value = "Recreate"
+  }
+
+  set {
+    name  = "controller.reportNodeInternalIp"
+    value = "true"
+  }
 }
+
 
 resource "docker_container" "jenkins" {
   name      = "jenkins-blueocean"
@@ -94,7 +141,7 @@ resource "helm_release" "loki" {
 }
 
 resource "kubectl_manifest" "argocd_application" {
-  depends_on = [helm_release.argocd, kubernetes_secret.argocd_repo_creds]
+  depends_on = [helm_release.argocd, kubernetes_secret.argocd_repo_creds, null_resource.sealed_secrets_key_restore]
 
   yaml_body = yamlencode({
     apiVersion = "argoproj.io/v1alpha1"
@@ -142,6 +189,7 @@ resource "kubectl_manifest" "argocd_application" {
 }
 
 resource "kubectl_manifest" "cluster_issuer" {
+  count      = var.environment == "cloud" ? 1 : 0
   depends_on = [helm_release.cert_manager]
 
   yaml_body = yamlencode({
@@ -153,7 +201,7 @@ resource "kubectl_manifest" "cluster_issuer" {
     spec = {
       acme = {
         server = "https://acme-v02.api.letsencrypt.org/directory"
-        email  = "robinparker995@gmail.com"
+        email  = var.acme_email
         privateKeySecretRef = {
           name = "letsencrypt-prod"
         }
@@ -165,6 +213,21 @@ resource "kubectl_manifest" "cluster_issuer" {
           }
         }]
       }
+    }
+  })
+}
+
+resource "kubectl_manifest" "cluster_issuer_selfsigned" {
+  depends_on = [helm_release.cert_manager]
+
+  yaml_body = yamlencode({
+    apiVersion = "cert-manager.io/v1"
+    kind       = "ClusterIssuer"
+    metadata = {
+      name = "selfsigned-issuer"
+    }
+    spec = {
+      selfSigned = {}
     }
   })
 }
