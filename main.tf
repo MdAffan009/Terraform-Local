@@ -189,18 +189,10 @@ resource "kubectl_manifest" "argocd_application" {
 }
 
 resource "kubectl_manifest" "cluster_issuer" {
+  count      = var.environment == "cloud" ? 1 : 0
   depends_on = [helm_release.cert_manager]
 
-  yaml_body = var.environment == "local" ? yamlencode({
-    apiVersion = "cert-manager.io/v1"
-    kind       = "ClusterIssuer"
-    metadata = {
-      name = "local-selfsigned"
-    }
-    spec = {
-      selfSigned = {}
-    }
-    }) : yamlencode({
+  yaml_body = yamlencode({
     apiVersion = "cert-manager.io/v1"
     kind       = "ClusterIssuer"
     metadata = {
